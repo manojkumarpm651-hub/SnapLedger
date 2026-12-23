@@ -1,0 +1,441 @@
+{
+  "entities": {
+    "Company": {
+      "title": "Company",
+      "description": "A registered B2B organization workspace holding shared inventory, invoices, and vendor memory.",
+      "type": "object",
+      "properties": {
+        "companyId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "gstin": { "type": "string", "maxLength": 15 },
+        "homeStateCode": { "type": "string", "minLength": 2, "maxLength": 2 },
+        "adminUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "inviteCode": { "type": "string", "minLength": 4, "maxLength": 32, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "requireEmployeeApproval": { "type": "boolean" },
+        "requireStaffCodeToJoin": { "type": "boolean" },
+        "gstScheme": { "type": "string", "enum": ["unregistered", "composition", "regular"] },
+        "tradeType": { "type": "string", "enum": ["kirana", "hardware", "pharmacy", "retail", "distributor"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["companyId", "name", "homeStateCode", "adminUid", "inviteCode", "requireEmployeeApproval", "createdAt", "updatedAt"]
+    },
+    "InviteCode": {
+      "title": "InviteCode",
+      "description": "Exact-match employee join code mapping to a registered B2B company workspace.",
+      "type": "object",
+      "properties": {
+        "inviteCode": { "type": "string", "minLength": 4, "maxLength": 32, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "companyId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "companyName": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "active": { "type": "boolean" },
+        "createdByUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["inviteCode", "companyId", "companyName", "active", "createdByUid", "createdAt", "updatedAt"]
+    },
+    "CompanyMember": {
+      "title": "CompanyMember",
+      "description": "Verified role assignment for a user inside a B2B company (admin or employee).",
+      "type": "object",
+      "properties": {
+        "companyId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "email": { "type": "string", "maxLength": 160 },
+        "role": { "type": "string", "enum": ["admin", "employee"] },
+        "department": { "type": "string", "maxLength": 64 },
+        "status": { "type": "string", "enum": ["active", "disabled"] },
+        "joinedViaInviteCode": { "type": "string", "maxLength": 32 },
+        "joinedViaStaffCode": { "type": "string", "maxLength": 64 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["companyId", "userId", "displayName", "role", "status", "createdAt", "updatedAt"]
+    },
+    "UserMembershipLink": {
+      "title": "UserMembershipLink",
+      "description": "User-scoped index of companies this user has registered or joined.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "companyId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "companyName": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "role": { "type": "string", "enum": ["admin", "employee"] },
+        "status": { "type": "string", "enum": ["active", "disabled"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "companyId", "companyName", "role", "status", "createdAt", "updatedAt"]
+    },
+    "VendorRule": {
+      "title": "VendorRule",
+      "description": "Learned supplier SKU, HSN, pack multiplier, and TDS defaults updated whenever a user corrects a bill.",
+      "type": "object",
+      "properties": {
+        "companyId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "vendorKey": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "vendorName": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "supplierGstin": { "type": "string", "maxLength": 15 },
+        "vendorIsMsme": { "type": "boolean" },
+        "creditDays": { "type": "number" },
+        "defaultCategory": { "type": "string", "maxLength": 64 },
+        "defaultTdsPercent": { "type": "number" },
+        "sourceItemKey": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "mappedItemName": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "mappedInventoryId": { "type": "string", "maxLength": 128 },
+        "hsnCode": { "type": "string", "maxLength": 32 },
+        "packMultiplier": { "type": "number" },
+        "gstPercent": { "type": "number" },
+        "createdByUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["companyId", "vendorKey", "vendorName", "sourceItemKey", "mappedItemName", "packMultiplier", "createdByUid", "createdAt", "updatedAt"]
+    },
+    "InventoryItem": {
+      "title": "InventoryItem",
+      "description": "A master inventory SKU tracked by the company with weighted average cost.",
+      "type": "object",
+      "properties": {
+        "companyId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "itemName": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "hsnCode": { "type": "string", "maxLength": 32 },
+        "currentQty": { "type": "number" },
+        "unit": { "type": "string", "maxLength": 24 },
+        "lastRate": { "type": "number" },
+        "avgCost": { "type": "number" },
+        "gstPercent": { "type": "number" },
+        "lowStockThreshold": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["companyId", "ownerId", "itemName", "currentQty", "lastRate", "lowStockThreshold", "createdAt", "updatedAt"]
+    },
+    "ScannedInvoice": {
+      "title": "ScannedInvoice",
+      "description": "A scanned, QR-parsed, or manually entered vendor purchase bill with compliance, TDS, and B2B approval status.",
+      "type": "object",
+      "properties": {
+        "companyId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "submittedByUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "submittedByName": { "type": "string", "maxLength": 120 },
+        "approvalStatus": { "type": "string", "enum": ["Pending Approval", "Approved", "Rejected"] },
+        "approvedByUid": { "type": "string", "maxLength": 128 },
+        "rejectionNote": { "type": "string", "maxLength": 300 },
+        "vendorName": { "type": "string", "maxLength": 160 },
+        "supplierGstin": { "type": "string", "maxLength": 15 },
+        "buyerGstin": { "type": "string", "maxLength": 15 },
+        "placeOfSupply": { "type": "string", "maxLength": 64 },
+        "billNumber": { "type": "string", "maxLength": 80 },
+        "billDate": { "type": "string", "maxLength": 32 },
+        "billType": { "type": "string", "enum": ["Tax Invoice", "Bill of Supply", "Quotation / Cash Memo"] },
+        "expenseCategory": { "type": "string", "maxLength": 64 },
+        "poNumber": { "type": "string", "maxLength": 64 },
+        "irn": { "type": "string", "maxLength": 64 },
+        "reverseCharge": { "type": "boolean" },
+        "ewayBillRequired": { "type": "boolean" },
+        "subtotal": { "type": "number" },
+        "totalGst": { "type": "number" },
+        "freightCharges": { "type": "number" },
+        "additionalDiscount": { "type": "number" },
+        "roundOff": { "type": "number" },
+        "tdsPercent": { "type": "number" },
+        "tdsAmount": { "type": "number" },
+        "tcsAmount": { "type": "number" },
+        "advancePaid": { "type": "number" },
+        "netPayable": { "type": "number" },
+        "grandTotal": { "type": "number" },
+        "computedTotal": { "type": "number" },
+        "mathMismatch": { "type": "boolean" },
+        "status": { "type": "string", "enum": ["Pending Review", "Blocked", "Confirmed"] },
+        "source": { "type": "string", "enum": ["ai_scan", "qr_scan", "manual"] },
+        "detectedLanguage": { "type": "string", "maxLength": 64 },
+        "targetLanguage": { "type": "string", "maxLength": 32 },
+        "paymentStatus": { "type": "string", "enum": ["Paid", "Partial", "Unpaid"] },
+        "paidAmount": { "type": "number" },
+        "balanceDue": { "type": "number" },
+        "lastPaymentMode": { "type": "string", "enum": ["Cash", "UPI", "Bank", "Cheque"] },
+        "lastPaymentRef": { "type": "string", "maxLength": 80 },
+        "vendorUpiId": { "type": "string", "maxLength": 100 },
+        "paymentEntries": {
+          "type": "array",
+          "maxItems": 20,
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": { "type": "string", "maxLength": 64 },
+              "amount": { "type": "number" },
+              "date": { "type": "string", "maxLength": 32 },
+              "mode": { "type": "string", "enum": ["Cash", "UPI", "Bank", "Cheque"] },
+              "utrRef": { "type": "string", "maxLength": 80 },
+              "note": { "type": "string", "maxLength": 140 }
+            },
+            "required": ["id", "amount", "date", "mode"]
+          }
+        },
+        "vendorIsMsme": { "type": "boolean" },
+        "creditDays": { "type": "number" },
+        "extractionNotes": { "type": "string", "maxLength": 1000 },
+        "itemCount": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["companyId", "ownerId", "submittedByUid", "approvalStatus", "computedTotal", "mathMismatch", "status", "source", "extractionNotes", "itemCount", "createdAt", "updatedAt"]
+    },
+    "ParsedLineItem": {
+      "title": "ParsedLineItem",
+      "description": "A single line item extracted from or entered for an invoice, preserving source-language description.",
+      "type": "object",
+      "properties": {
+        "companyId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "invoiceId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "itemName": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "originalItemName": { "type": "string", "maxLength": 160 },
+        "hsnCode": { "type": "string", "maxLength": 32 },
+        "quantity": { "type": "number" },
+        "packMultiplier": { "type": "number" },
+        "unit": { "type": "string", "maxLength": 24 },
+        "rate": { "type": "number" },
+        "discount": { "type": "number" },
+        "discountType": { "type": "string", "enum": ["amount", "percent"] },
+        "taxMode": { "type": "string", "enum": ["exclusive", "inclusive"] },
+        "gstPercent": { "type": "number" },
+        "cgstPercent": { "type": "number" },
+        "sgstPercent": { "type": "number" },
+        "igstPercent": { "type": "number" },
+        "lineTotal": { "type": "number" },
+        "confidence": { "type": "number" },
+        "guardrailFlag": {
+          "type": "string",
+          "enum": ["None", "GST fabricated", "Slab invalid", "Duplicate-SKU", "Composition tax invalid", "Tax split mismatch", "HSN incomplete"]
+        },
+        "mergedInventoryId": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["companyId", "ownerId", "invoiceId", "itemName", "quantity", "rate", "discount", "lineTotal", "confidence", "guardrailFlag", "createdAt"]
+    },
+    "PersonalProfile": {
+      "title": "PersonalProfile",
+      "description": "Individual user workspace profile separated from B2B company rules.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "workspaceLabel": { "type": "string", "maxLength": 160 },
+        "tradeType": { "type": "string", "enum": ["kirana", "hardware", "pharmacy", "retail", "distributor"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "displayName", "createdAt", "updatedAt"]
+    },
+    "PersonalInventoryItem": {
+      "title": "PersonalInventoryItem",
+      "description": "Personal stock SKU tracked by an Individual user.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "itemName": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "currentQty": { "type": "number" },
+        "unit": { "type": "string", "maxLength": 24 },
+        "lastRate": { "type": "number" },
+        "avgCost": { "type": "number" },
+        "gstPercent": { "type": "number" },
+        "lowStockThreshold": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "itemName", "currentQty", "lastRate", "lowStockThreshold", "createdAt", "updatedAt"]
+    },
+    "PersonalInvoice": {
+      "title": "PersonalInvoice",
+      "description": "Individual receipt or bill stored privately without B2B compliance rules.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "vendorName": { "type": "string", "maxLength": 160 },
+        "billNumber": { "type": "string", "maxLength": 80 },
+        "billDate": { "type": "string", "maxLength": 32 },
+        "expenseCategory": { "type": "string", "maxLength": 64 },
+        "subtotal": { "type": "number" },
+        "totalGst": { "type": "number" },
+        "freightCharges": { "type": "number" },
+        "additionalDiscount": { "type": "number" },
+        "grandTotal": { "type": "number" },
+        "computedTotal": { "type": "number" },
+        "mathMismatch": { "type": "boolean" },
+        "status": { "type": "string", "enum": ["Pending Review", "Blocked", "Confirmed"] },
+        "source": { "type": "string", "enum": ["ai_scan", "qr_scan", "manual"] },
+        "detectedLanguage": { "type": "string", "maxLength": 64 },
+        "targetLanguage": { "type": "string", "maxLength": 32 },
+        "paymentStatus": { "type": "string", "enum": ["Paid", "Partial", "Unpaid"] },
+        "paidAmount": { "type": "number" },
+        "balanceDue": { "type": "number" },
+        "lastPaymentMode": { "type": "string", "enum": ["Cash", "UPI", "Bank", "Cheque"] },
+        "lastPaymentRef": { "type": "string", "maxLength": 80 },
+        "vendorUpiId": { "type": "string", "maxLength": 100 },
+        "paymentEntries": {
+          "type": "array",
+          "maxItems": 20,
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": { "type": "string", "maxLength": 64 },
+              "amount": { "type": "number" },
+              "date": { "type": "string", "maxLength": 32 },
+              "mode": { "type": "string", "enum": ["Cash", "UPI", "Bank", "Cheque"] },
+              "utrRef": { "type": "string", "maxLength": 80 },
+              "note": { "type": "string", "maxLength": 140 }
+            },
+            "required": ["id", "amount", "date", "mode"]
+          }
+        },
+        "extractionNotes": { "type": "string", "maxLength": 1000 },
+        "itemCount": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "computedTotal", "mathMismatch", "status", "source", "extractionNotes", "itemCount", "createdAt", "updatedAt"]
+    },
+    "PersonalLineItem": {
+      "title": "PersonalLineItem",
+      "description": "Line item belonging to a personal receipt or bill.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "invoiceId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "itemName": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "originalItemName": { "type": "string", "maxLength": 160 },
+        "quantity": { "type": "number" },
+        "packMultiplier": { "type": "number" },
+        "unit": { "type": "string", "maxLength": 24 },
+        "rate": { "type": "number" },
+        "discount": { "type": "number" },
+        "discountType": { "type": "string", "enum": ["amount", "percent"] },
+        "taxMode": { "type": "string", "enum": ["exclusive", "inclusive"] },
+        "gstPercent": { "type": "number" },
+        "lineTotal": { "type": "number" },
+        "confidence": { "type": "number" },
+        "guardrailFlag": { "type": "string", "enum": ["None", "GST fabricated", "Duplicate-SKU"] },
+        "mergedInventoryId": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "invoiceId", "itemName", "quantity", "rate", "discount", "lineTotal", "confidence", "guardrailFlag", "createdAt"]
+    },
+    "StaffRosterSlot": {
+      "title": "StaffRosterSlot",
+      "description": "Pre-created employee slot managed by Company Admin for staff onboarding & role assignment.",
+      "type": "object",
+      "properties": {
+        "companyId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "staffCode": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "department": { "type": "string", "maxLength": 64 },
+        "role": { "type": "string", "enum": ["admin", "employee"] },
+        "status": { "type": "string", "enum": ["active", "disabled"] },
+        "claimedByUid": { "type": "string", "maxLength": 128 },
+        "createdByUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["companyId", "staffCode", "displayName", "role", "status", "createdByUid", "createdAt", "updatedAt"]
+    },
+    "AuditLogEntry": {
+      "title": "AuditLogEntry",
+      "description": "Append-only tamper-evident audit event for bills, payments, stock, team, and security policy actions.",
+      "type": "object",
+      "properties": {
+        "workspaceId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "actorUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "actorName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "actorRole": { "type": "string", "enum": ["individual", "admin", "employee"] },
+        "action": {
+          "type": "string",
+          "enum": [
+            "bill_confirmed",
+            "bill_submitted",
+            "bill_approved",
+            "bill_rejected",
+            "payment_recorded",
+            "payment_reset",
+            "inventory_deleted",
+            "policy_updated",
+            "invite_rotated",
+            "staff_changed",
+            "security_pin_changed"
+          ]
+        },
+        "targetId": { "type": "string", "maxLength": 128 },
+        "summary": { "type": "string", "minLength": 1, "maxLength": 240 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["workspaceId", "actorUid", "actorName", "actorRole", "action", "summary", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}/memberships/{companyId}": {
+      "schema": { "$ref": "#/entities/UserMembershipLink" },
+      "description": "User's active company memberships for instant B2B role discovery."
+    },
+    "/inviteCodes/{inviteCode}": {
+      "schema": { "$ref": "#/entities/InviteCode" },
+      "description": "Exact-match employee invite codes pointing to registered B2B companies."
+    },
+    "/companies/{companyId}": {
+      "schema": { "$ref": "#/entities/Company" },
+      "description": "B2B company profile, GSTIN, home state, and approval policy."
+    },
+    "/companies/{companyId}/members/{memberUid}": {
+      "schema": { "$ref": "#/entities/CompanyMember" },
+      "description": "Company team roster with RBAC role (admin vs employee)."
+    },
+    "/companies/{companyId}/vendorRules/{ruleId}": {
+      "schema": { "$ref": "#/entities/VendorRule" },
+      "description": "Learned vendor item-to-SKU, HSN, and TDS rules."
+    },
+    "/companies/{companyId}/inventory/{itemId}": {
+      "schema": { "$ref": "#/entities/InventoryItem" },
+      "description": "Shared company master inventory SKUs with weighted average cost."
+    },
+    "/companies/{companyId}/invoices/{invoiceId}": {
+      "schema": { "$ref": "#/entities/ScannedInvoice" },
+      "description": "Company purchase bills including Employee Pending Approval queue and Approved bills."
+    },
+    "/users/{userId}/personalProfiles/{profileId}": {
+      "schema": { "$ref": "#/entities/PersonalProfile" },
+      "description": "Private Individual workspace profile."
+    },
+    "/users/{userId}/personalInventory/{itemId}": {
+      "schema": { "$ref": "#/entities/PersonalInventoryItem" },
+      "description": "Private Individual stock items."
+    },
+    "/users/{userId}/personalInvoices/{invoiceId}": {
+      "schema": { "$ref": "#/entities/PersonalInvoice" },
+      "description": "Private Individual receipts and bills."
+    },
+    "/users/{userId}/personalInvoices/{invoiceId}/lineItems/{lineItemId}": {
+      "schema": { "$ref": "#/entities/PersonalLineItem" },
+      "description": "Line items under a private Individual receipt."
+    },
+    "/companies/{companyId}/staffRoster/{staffCode}": {
+      "schema": { "$ref": "#/entities/StaffRosterSlot" },
+      "description": "Pre-created employee slots managed by Company Admin."
+    },
+    "/companies/{companyId}/auditLogs/{logId}": {
+      "schema": { "$ref": "#/entities/AuditLogEntry" },
+      "description": "Append-only company security & financial audit trail readable by Company Admins."
+    },
+    "/users/{userId}/personalAuditLogs/{logId}": {
+      "schema": { "$ref": "#/entities/AuditLogEntry" },
+      "description": "Append-only private audit trail for Individual workspaces."
+    },
+    "/companies/{companyId}/invoices/{invoiceId}/lineItems/{lineItemId}": {
+      "schema": { "$ref": "#/entities/ParsedLineItem" },
+      "description": "Extracted line items under each company purchase invoice."
+    }
+  }
+}

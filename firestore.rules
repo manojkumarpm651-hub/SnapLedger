@@ -1,0 +1,1003 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global safety net: deny everything by default
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Core primitives
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isEmailVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isVerifiedOwner(userId) {
+      return isEmailVerified() && request.auth.uid == userId;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isNullableString(val, maxLen) {
+      return val == null || (val is string && val.size() <= maxLen);
+    }
+
+    function isNonNegNumber(val) {
+      return (val is int || val is float) && val >= 0;
+    }
+
+    function isNullableNonNegNumber(val) {
+      return val == null || isNonNegNumber(val);
+    }
+
+    function isBoundedNumber(val, minVal, maxVal) {
+      return (val is int || val is float) && val >= minVal && val <= maxVal;
+    }
+
+    function isNullablePercent(val) {
+      return val == null || isBoundedNumber(val, 0, 100);
+    }
+
+    // Company RBAC lookups (authoritative membership document keyed by request.auth.uid)
+    function isActiveMember(companyId) {
+      return isEmailVerified()
+        && isValidId(companyId)
+        && exists(/databases/$(database)/documents/companies/$(companyId)/members/$(request.auth.uid))
+        && get(/databases/$(database)/documents/companies/$(companyId)/members/$(request.auth.uid)).data.status == 'active';
+    }
+
+    function isCompanyAdmin(companyId) {
+      return isActiveMember(companyId)
+        && get(/databases/$(database)/documents/companies/$(companyId)/members/$(request.auth.uid)).data.role == 'admin';
+    }
+
+    function isCompanyFounder(companyId, uid) {
+      return get(/databases/$(database)/documents/companies/$(companyId)).data.adminUid == uid;
+    }
+
+    function employeeApprovalRequired(companyId) {
+      return get(/databases/$(database)/documents/companies/$(companyId)).data.requireEmployeeApproval == true;
+    }
+
+    function staffCodeRequiredToJoin(companyId) {
+      let companyData = get(/databases/$(database)/documents/companies/$(companyId)).data;
+      return ('requireStaffCodeToJoin' in companyData) && companyData.requireStaffCodeToJoin == true;
+    }
+
+    // Schema validators
+    function isValidTradeType(val) {
+      return val is string && val in ['kirana', 'hardware', 'pharmacy', 'retail', 'distributor'];
+    }
+
+    function isValidPaymentMode(val) {
+      return val is string && val in ['Cash', 'UPI', 'Bank', 'Cheque'];
+    }
+
+    function isValidPaymentEntry(entry) {
+      return entry is map
+        && entry.keys().hasAll(['id', 'amount', 'date', 'mode'])
+        && entry.keys().hasOnly(['id', 'amount', 'date', 'mode', 'utrRef', 'note'])
+        && entry.id is string && entry.id.size() >= 1 && entry.id.size() <= 64
+        && isNonNegNumber(entry.amount)
+        && entry.date is string && entry.date.size() >= 1 && entry.date.size() <= 32
+        && isValidPaymentMode(entry.mode)
+        && (!('utrRef' in entry) || isNullableString(entry.utrRef, 80))
+        && (!('note' in entry) || isNullableString(entry.note, 140));
+    }
+
+    function isValidPaymentEntriesList(entries) {
+      return entries is list
+        && entries.size() <= 20
+        && (entries.size() == 0
+            || (isValidPaymentEntry(entries[0]) && isValidPaymentEntry(entries[entries.size() - 1])));
+    }
+
+    function isValidCompany(data, companyId) {
+      return data.keys().hasAll([
+          'companyId', 'name', 'homeStateCode', 'adminUid', 'inviteCode',
+          'requireEmployeeApproval', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'companyId', 'name', 'gstin', 'homeStateCode', 'adminUid', 'inviteCode',
+          'requireEmployeeApproval', 'requireStaffCodeToJoin', 'gstScheme', 'tradeType', 'createdAt', 'updatedAt'
+        ])
+        && data.companyId is string && data.companyId == companyId && isValidId(data.companyId)
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 160
+        && (!('gstin' in data) || isNullableString(data.gstin, 15))
+        && data.homeStateCode is string && data.homeStateCode.size() == 2 && data.homeStateCode.matches('^\\d{2}$')
+        && data.adminUid is string && isValidId(data.adminUid)
+        && data.inviteCode is string && data.inviteCode.size() >= 4 && data.inviteCode.size() <= 32 && data.inviteCode.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.requireEmployeeApproval is bool
+        && (!('requireStaffCodeToJoin' in data) || data.requireStaffCodeToJoin is bool)
+        && (!('gstScheme' in data) || (data.gstScheme is string && data.gstScheme in ['unregistered', 'composition', 'regular']))
+        && (!('tradeType' in data) || data.tradeType == null || isValidTradeType(data.tradeType))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidInviteCode(data, code) {
+      return data.keys().hasAll([
+          'inviteCode', 'companyId', 'companyName', 'active', 'createdByUid', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'inviteCode', 'companyId', 'companyName', 'active', 'requireStaffCodeToJoin', 'createdByUid', 'createdAt', 'updatedAt'
+        ])
+        && data.inviteCode is string && data.inviteCode == code && code.size() >= 4 && code.size() <= 32 && code.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.companyId is string && isValidId(data.companyId)
+        && data.companyName is string && data.companyName.size() >= 1 && data.companyName.size() <= 160
+        && data.active is bool
+        && (!('requireStaffCodeToJoin' in data) || data.requireStaffCodeToJoin is bool)
+        && data.createdByUid is string && isValidId(data.createdByUid)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidMember(data, companyId, memberUid) {
+      return data.keys().hasAll([
+          'companyId', 'userId', 'displayName', 'role', 'status', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'companyId', 'userId', 'displayName', 'email', 'role', 'department',
+          'status', 'joinedViaInviteCode', 'joinedViaStaffCode', 'createdAt', 'updatedAt'
+        ])
+        && data.companyId is string && data.companyId == companyId && isValidId(data.companyId)
+        && data.userId is string && data.userId == memberUid && isValidId(data.userId)
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120
+        && (!('email' in data) || isNullableString(data.email, 160))
+        && data.role is string && data.role in ['admin', 'employee']
+        && (!('department' in data) || isNullableString(data.department, 64))
+        && data.status is string && data.status in ['active', 'disabled']
+        && (!('joinedViaInviteCode' in data) || isNullableString(data.joinedViaInviteCode, 32))
+        && (!('joinedViaStaffCode' in data) || isNullableString(data.joinedViaStaffCode, 64))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidMembershipLink(data, userId, companyId) {
+      return data.keys().hasAll([
+          'userId', 'companyId', 'companyName', 'role', 'status', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'userId', 'companyId', 'companyName', 'role', 'status', 'createdAt', 'updatedAt'
+        ])
+        && data.userId is string && data.userId == userId && isValidId(data.userId)
+        && data.companyId is string && data.companyId == companyId && isValidId(data.companyId)
+        && data.companyName is string && data.companyName.size() >= 1 && data.companyName.size() <= 160
+        && data.role is string && data.role in ['admin', 'employee']
+        && data.status is string && data.status in ['active', 'disabled']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidVendorRule(data, companyId) {
+      return data.keys().hasAll([
+          'companyId', 'vendorKey', 'vendorName', 'sourceItemKey', 'mappedItemName',
+          'packMultiplier', 'createdByUid', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'companyId', 'vendorKey', 'vendorName', 'supplierGstin', 'vendorIsMsme',
+          'creditDays', 'defaultCategory', 'defaultTdsPercent', 'sourceItemKey',
+          'mappedItemName', 'mappedInventoryId', 'hsnCode', 'packMultiplier',
+          'gstPercent', 'createdByUid', 'createdAt', 'updatedAt'
+        ])
+        && data.companyId is string && data.companyId == companyId && isValidId(data.companyId)
+        && data.vendorKey is string && data.vendorKey.size() >= 1 && data.vendorKey.size() <= 160
+        && data.vendorName is string && data.vendorName.size() >= 1 && data.vendorName.size() <= 160
+        && (!('supplierGstin' in data) || isNullableString(data.supplierGstin, 15))
+        && (!('vendorIsMsme' in data) || data.vendorIsMsme is bool)
+        && (!('creditDays' in data) || isNonNegNumber(data.creditDays))
+        && (!('defaultCategory' in data) || isNullableString(data.defaultCategory, 64))
+        && (!('defaultTdsPercent' in data) || isBoundedNumber(data.defaultTdsPercent, 0, 30))
+        && data.sourceItemKey is string && data.sourceItemKey.size() >= 1 && data.sourceItemKey.size() <= 160
+        && data.mappedItemName is string && data.mappedItemName.size() >= 1 && data.mappedItemName.size() <= 160
+        && (!('mappedInventoryId' in data) || data.mappedInventoryId == null || isValidId(data.mappedInventoryId))
+        && (!('hsnCode' in data) || isNullableString(data.hsnCode, 32))
+        && isBoundedNumber(data.packMultiplier, 0.01, 100000)
+        && (!('gstPercent' in data) || isNullablePercent(data.gstPercent))
+        && data.createdByUid is string && isValidId(data.createdByUid)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidInventoryItem(data, companyId) {
+      return data.keys().hasAll([
+          'companyId', 'ownerId', 'itemName', 'currentQty', 'lastRate',
+          'lowStockThreshold', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'companyId', 'ownerId', 'itemName', 'hsnCode', 'currentQty', 'unit',
+          'lastRate', 'avgCost', 'gstPercent', 'lowStockThreshold',
+          'createdAt', 'updatedAt'
+        ])
+        && data.companyId is string && data.companyId == companyId && isValidId(data.companyId)
+        && data.ownerId is string && isValidId(data.ownerId)
+        && data.itemName is string && data.itemName.size() >= 1 && data.itemName.size() <= 160
+        && (!('hsnCode' in data) || isNullableString(data.hsnCode, 32))
+        && isNonNegNumber(data.currentQty)
+        && (!('unit' in data) || isNullableString(data.unit, 24))
+        && isNonNegNumber(data.lastRate)
+        && (!('avgCost' in data) || isNonNegNumber(data.avgCost))
+        && (!('gstPercent' in data) || isNullablePercent(data.gstPercent))
+        && isNonNegNumber(data.lowStockThreshold)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidScannedInvoice(data, companyId) {
+      return data.keys().hasAll([
+          'companyId', 'ownerId', 'submittedByUid', 'approvalStatus', 'computedTotal',
+          'mathMismatch', 'status', 'source', 'extractionNotes', 'itemCount', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'companyId', 'ownerId', 'submittedByUid', 'submittedByName', 'approvalStatus', 'approvedByUid', 'rejectionNote',
+          'vendorName', 'supplierGstin', 'buyerGstin', 'placeOfSupply',
+          'billNumber', 'billDate', 'billType', 'expenseCategory', 'poNumber', 'irn', 'reverseCharge', 'ewayBillRequired',
+          'subtotal', 'totalGst', 'freightCharges', 'additionalDiscount', 'roundOff',
+          'tdsPercent', 'tdsAmount', 'tcsAmount', 'advancePaid', 'netPayable',
+          'grandTotal', 'computedTotal', 'mathMismatch', 'status', 'source',
+          'detectedLanguage', 'targetLanguage', 'paymentStatus', 'paidAmount', 'balanceDue',
+          'paymentEntries', 'lastPaymentMode', 'lastPaymentRef', 'vendorUpiId',
+          'vendorIsMsme', 'creditDays', 'extractionNotes', 'itemCount', 'createdAt', 'updatedAt'
+        ])
+        && data.companyId is string && data.companyId == companyId && isValidId(data.companyId)
+        && data.ownerId is string && isValidId(data.ownerId)
+        && data.submittedByUid is string && isValidId(data.submittedByUid)
+        && (!('submittedByName' in data) || isNullableString(data.submittedByName, 120))
+        && data.approvalStatus is string && data.approvalStatus in ['Pending Approval', 'Approved', 'Rejected']
+        && (!('approvedByUid' in data) || data.approvedByUid == null || isValidId(data.approvedByUid))
+        && (!('rejectionNote' in data) || isNullableString(data.rejectionNote, 300))
+        && (!('vendorName' in data) || isNullableString(data.vendorName, 160))
+        && (!('supplierGstin' in data) || isNullableString(data.supplierGstin, 15))
+        && (!('buyerGstin' in data) || isNullableString(data.buyerGstin, 15))
+        && (!('placeOfSupply' in data) || isNullableString(data.placeOfSupply, 64))
+        && (!('billNumber' in data) || isNullableString(data.billNumber, 80))
+        && (!('billDate' in data) || isNullableString(data.billDate, 32))
+        && (!('billType' in data) || (data.billType is string && data.billType in ['Tax Invoice', 'Bill of Supply', 'Quotation / Cash Memo']))
+        && (!('expenseCategory' in data) || isNullableString(data.expenseCategory, 64))
+        && (!('poNumber' in data) || isNullableString(data.poNumber, 64))
+        && (!('irn' in data) || isNullableString(data.irn, 64))
+        && (!('reverseCharge' in data) || data.reverseCharge is bool)
+        && (!('ewayBillRequired' in data) || data.ewayBillRequired is bool)
+        && (!('subtotal' in data) || isNullableNonNegNumber(data.subtotal))
+        && (!('totalGst' in data) || isNullableNonNegNumber(data.totalGst))
+        && (!('freightCharges' in data) || isNonNegNumber(data.freightCharges))
+        && (!('additionalDiscount' in data) || isNonNegNumber(data.additionalDiscount))
+        && (!('roundOff' in data) || isBoundedNumber(data.roundOff, -100, 100))
+        && (!('tdsPercent' in data) || isBoundedNumber(data.tdsPercent, 0, 30))
+        && (!('tdsAmount' in data) || isNonNegNumber(data.tdsAmount))
+        && (!('tcsAmount' in data) || isNonNegNumber(data.tcsAmount))
+        && (!('advancePaid' in data) || isNonNegNumber(data.advancePaid))
+        && (!('netPayable' in data) || isNonNegNumber(data.netPayable))
+        && (!('grandTotal' in data) || isNullableNonNegNumber(data.grandTotal))
+        && isNonNegNumber(data.computedTotal)
+        && data.mathMismatch is bool
+        && data.status is string && data.status in ['Pending Review', 'Blocked', 'Confirmed']
+        && data.source is string && data.source in ['ai_scan', 'qr_scan', 'manual']
+        && (!('detectedLanguage' in data) || isNullableString(data.detectedLanguage, 64))
+        && (!('targetLanguage' in data) || isNullableString(data.targetLanguage, 32))
+        && (!('paymentStatus' in data) || (data.paymentStatus is string && data.paymentStatus in ['Paid', 'Partial', 'Unpaid']))
+        && (!('paidAmount' in data) || isNonNegNumber(data.paidAmount))
+        && (!('balanceDue' in data) || isNonNegNumber(data.balanceDue))
+        && (!('paymentEntries' in data) || isValidPaymentEntriesList(data.paymentEntries))
+        && (!('lastPaymentMode' in data) || data.lastPaymentMode == null || isValidPaymentMode(data.lastPaymentMode))
+        && (!('lastPaymentRef' in data) || isNullableString(data.lastPaymentRef, 80))
+        && (!('vendorUpiId' in data) || isNullableString(data.vendorUpiId, 100))
+        && (!('vendorIsMsme' in data) || data.vendorIsMsme is bool)
+        && (!('creditDays' in data) || isNonNegNumber(data.creditDays))
+        && data.extractionNotes is string && data.extractionNotes.size() <= 1000
+        && isNonNegNumber(data.itemCount)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidParsedLineItem(data, companyId, invoiceId) {
+      return data.keys().hasAll([
+          'companyId', 'ownerId', 'invoiceId', 'itemName', 'quantity', 'rate',
+          'discount', 'lineTotal', 'confidence', 'guardrailFlag', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'companyId', 'ownerId', 'invoiceId', 'itemName', 'originalItemName', 'hsnCode',
+          'quantity', 'packMultiplier', 'unit', 'rate', 'discount', 'discountType',
+          'taxMode', 'gstPercent', 'cgstPercent', 'sgstPercent', 'igstPercent',
+          'lineTotal', 'confidence', 'guardrailFlag', 'mergedInventoryId', 'createdAt'
+        ])
+        && data.companyId is string && data.companyId == companyId && isValidId(data.companyId)
+        && data.ownerId is string && isValidId(data.ownerId)
+        && data.invoiceId is string && data.invoiceId == invoiceId && isValidId(data.invoiceId)
+        && data.itemName is string && data.itemName.size() >= 1 && data.itemName.size() <= 160
+        && (!('originalItemName' in data) || isNullableString(data.originalItemName, 160))
+        && (!('hsnCode' in data) || isNullableString(data.hsnCode, 32))
+        && isNonNegNumber(data.quantity)
+        && (!('packMultiplier' in data) || isBoundedNumber(data.packMultiplier, 0.01, 100000))
+        && (!('unit' in data) || isNullableString(data.unit, 24))
+        && isNonNegNumber(data.rate)
+        && isNonNegNumber(data.discount)
+        && (!('discountType' in data) || (data.discountType is string && data.discountType in ['amount', 'percent']))
+        && (!('taxMode' in data) || (data.taxMode is string && data.taxMode in ['exclusive', 'inclusive']))
+        && (!('gstPercent' in data) || isNullablePercent(data.gstPercent))
+        && (!('cgstPercent' in data) || isNullablePercent(data.cgstPercent))
+        && (!('sgstPercent' in data) || isNullablePercent(data.sgstPercent))
+        && (!('igstPercent' in data) || isNullablePercent(data.igstPercent))
+        && isNonNegNumber(data.lineTotal)
+        && isBoundedNumber(data.confidence, 0, 1)
+        && data.guardrailFlag is string
+        && data.guardrailFlag in [
+          'None', 'GST fabricated', 'Slab invalid', 'Duplicate-SKU',
+          'Composition tax invalid', 'Tax split mismatch', 'HSN incomplete'
+        ]
+        && (!('mergedInventoryId' in data) || data.mergedInventoryId == null || isValidId(data.mergedInventoryId))
+        && data.createdAt is timestamp;
+    }
+
+    function isValidPersonalProfile(data, userId) {
+      return data.keys().hasAll([
+          'userId', 'displayName', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'userId', 'displayName', 'workspaceLabel', 'tradeType', 'createdAt', 'updatedAt'
+        ])
+        && data.userId is string && data.userId == userId && isValidId(data.userId)
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120
+        && (!('workspaceLabel' in data) || isNullableString(data.workspaceLabel, 160))
+        && (!('tradeType' in data) || data.tradeType == null || isValidTradeType(data.tradeType))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPersonalInventoryItem(data, userId) {
+      return data.keys().hasAll([
+          'ownerId', 'itemName', 'currentQty', 'lastRate',
+          'lowStockThreshold', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'itemName', 'currentQty', 'unit',
+          'lastRate', 'avgCost', 'gstPercent', 'lowStockThreshold',
+          'createdAt', 'updatedAt'
+        ])
+        && data.ownerId is string && data.ownerId == userId && isValidId(data.ownerId)
+        && data.itemName is string && data.itemName.size() >= 1 && data.itemName.size() <= 160
+        && isNonNegNumber(data.currentQty)
+        && (!('unit' in data) || isNullableString(data.unit, 24))
+        && isNonNegNumber(data.lastRate)
+        && (!('avgCost' in data) || isNonNegNumber(data.avgCost))
+        && (!('gstPercent' in data) || isNullablePercent(data.gstPercent))
+        && isNonNegNumber(data.lowStockThreshold)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPersonalInvoice(data, userId) {
+      return data.keys().hasAll([
+          'ownerId', 'computedTotal', 'mathMismatch', 'status', 'source',
+          'extractionNotes', 'itemCount', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'vendorName', 'billNumber', 'billDate', 'expenseCategory',
+          'subtotal', 'totalGst', 'freightCharges', 'additionalDiscount',
+          'grandTotal', 'computedTotal', 'mathMismatch', 'status', 'source',
+          'detectedLanguage', 'targetLanguage', 'paymentStatus', 'paidAmount', 'balanceDue',
+          'paymentEntries', 'lastPaymentMode', 'lastPaymentRef', 'vendorUpiId',
+          'extractionNotes', 'itemCount', 'createdAt', 'updatedAt'
+        ])
+        && data.ownerId is string && data.ownerId == userId && isValidId(data.ownerId)
+        && (!('vendorName' in data) || isNullableString(data.vendorName, 160))
+        && (!('billNumber' in data) || isNullableString(data.billNumber, 80))
+        && (!('billDate' in data) || isNullableString(data.billDate, 32))
+        && (!('expenseCategory' in data) || isNullableString(data.expenseCategory, 64))
+        && (!('subtotal' in data) || isNullableNonNegNumber(data.subtotal))
+        && (!('totalGst' in data) || isNullableNonNegNumber(data.totalGst))
+        && (!('freightCharges' in data) || isNonNegNumber(data.freightCharges))
+        && (!('additionalDiscount' in data) || isNonNegNumber(data.additionalDiscount))
+        && (!('grandTotal' in data) || isNullableNonNegNumber(data.grandTotal))
+        && isNonNegNumber(data.computedTotal)
+        && data.mathMismatch is bool
+        && data.status is string && data.status in ['Pending Review', 'Blocked', 'Confirmed']
+        && data.source is string && data.source in ['ai_scan', 'qr_scan', 'manual']
+        && (!('detectedLanguage' in data) || isNullableString(data.detectedLanguage, 64))
+        && (!('targetLanguage' in data) || isNullableString(data.targetLanguage, 32))
+        && (!('paymentStatus' in data) || (data.paymentStatus is string && data.paymentStatus in ['Paid', 'Partial', 'Unpaid']))
+        && (!('paidAmount' in data) || isNonNegNumber(data.paidAmount))
+        && (!('balanceDue' in data) || isNonNegNumber(data.balanceDue))
+        && (!('paymentEntries' in data) || isValidPaymentEntriesList(data.paymentEntries))
+        && (!('lastPaymentMode' in data) || data.lastPaymentMode == null || isValidPaymentMode(data.lastPaymentMode))
+        && (!('lastPaymentRef' in data) || isNullableString(data.lastPaymentRef, 80))
+        && (!('vendorUpiId' in data) || isNullableString(data.vendorUpiId, 100))
+        && data.extractionNotes is string && data.extractionNotes.size() <= 1000
+        && isNonNegNumber(data.itemCount)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPersonalLineItem(data, userId, invoiceId) {
+      return data.keys().hasAll([
+          'ownerId', 'invoiceId', 'itemName', 'quantity', 'rate',
+          'discount', 'lineTotal', 'confidence', 'guardrailFlag', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'invoiceId', 'itemName', 'originalItemName',
+          'quantity', 'packMultiplier', 'unit', 'rate', 'discount',
+          'discountType', 'taxMode', 'gstPercent', 'lineTotal',
+          'confidence', 'guardrailFlag', 'mergedInventoryId', 'createdAt'
+        ])
+        && data.ownerId is string && data.ownerId == userId && isValidId(data.ownerId)
+        && data.invoiceId is string && data.invoiceId == invoiceId && isValidId(data.invoiceId)
+        && data.itemName is string && data.itemName.size() >= 1 && data.itemName.size() <= 160
+        && (!('originalItemName' in data) || isNullableString(data.originalItemName, 160))
+        && isNonNegNumber(data.quantity)
+        && (!('packMultiplier' in data) || isBoundedNumber(data.packMultiplier, 0.01, 100000))
+        && (!('unit' in data) || isNullableString(data.unit, 24))
+        && isNonNegNumber(data.rate)
+        && isNonNegNumber(data.discount)
+        && (!('discountType' in data) || (data.discountType is string && data.discountType in ['amount', 'percent']))
+        && (!('taxMode' in data) || (data.taxMode is string && data.taxMode in ['exclusive', 'inclusive']))
+        && (!('gstPercent' in data) || isNullablePercent(data.gstPercent))
+        && isNonNegNumber(data.lineTotal)
+        && isBoundedNumber(data.confidence, 0, 1)
+        && data.guardrailFlag is string
+        && data.guardrailFlag in ['None', 'GST fabricated', 'Duplicate-SKU']
+        && (!('mergedInventoryId' in data) || data.mergedInventoryId == null || isValidId(data.mergedInventoryId))
+        && data.createdAt is timestamp;
+    }
+
+    function isValidStaffRosterSlot(data, companyId, staffCode) {
+      return data.keys().hasAll([
+          'companyId', 'staffCode', 'displayName', 'role', 'status',
+          'createdByUid', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'companyId', 'staffCode', 'displayName', 'department', 'role',
+          'status', 'claimedByUid', 'createdByUid', 'createdAt', 'updatedAt'
+        ])
+        && data.companyId is string && data.companyId == companyId && isValidId(data.companyId)
+        && data.staffCode is string && data.staffCode == staffCode && staffCode.size() >= 1 && staffCode.size() <= 64 && staffCode.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120
+        && (!('department' in data) || isNullableString(data.department, 64))
+        && data.role is string && data.role in ['admin', 'employee']
+        && data.status is string && data.status in ['active', 'disabled']
+        && (!('claimedByUid' in data) || data.claimedByUid == null || isValidId(data.claimedByUid))
+        && data.createdByUid is string && isValidId(data.createdByUid)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAuditLog(data, workspaceId) {
+      return data.keys().hasAll([
+          'workspaceId', 'actorUid', 'actorName', 'actorRole', 'action', 'summary', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'workspaceId', 'actorUid', 'actorName', 'actorRole', 'action', 'targetId', 'summary', 'createdAt'
+        ])
+        && data.workspaceId is string && data.workspaceId == workspaceId && isValidId(data.workspaceId)
+        && data.actorUid is string && isValidId(data.actorUid)
+        && data.actorName is string && data.actorName.size() >= 1 && data.actorName.size() <= 120
+        && data.actorRole is string && data.actorRole in ['individual', 'admin', 'employee']
+        && data.action is string && data.action in [
+          'bill_confirmed', 'bill_submitted', 'bill_approved', 'bill_rejected',
+          'payment_recorded', 'payment_reset', 'inventory_deleted',
+          'policy_updated', 'invite_rotated', 'staff_changed', 'security_pin_changed'
+        ]
+        && (!('targetId' in data) || isNullableString(data.targetId, 128))
+        && data.summary is string && data.summary.size() >= 1 && data.summary.size() <= 240
+        && data.createdAt is timestamp;
+    }
+
+    // 1. User membership index (user reads/manages only their own links)
+    match /users/{userId}/memberships/{companyId} {
+      allow get: if isValidId(userId) && isValidId(companyId) && isVerifiedOwner(userId) && existing().userId == request.auth.uid;
+      allow list: if isVerifiedOwner(userId) && existing().userId == request.auth.uid;
+
+      allow create: if isValidId(userId) && isValidId(companyId)
+        && isVerifiedOwner(userId)
+        && isValidMembershipLink(incoming(), userId, companyId)
+        && existsAfter(/databases/$(database)/documents/companies/$(companyId)/members/$(userId))
+        && getAfter(/databases/$(database)/documents/companies/$(companyId)/members/$(userId)).data.role == incoming().role
+        && getAfter(/databases/$(database)/documents/companies/$(companyId)/members/$(userId)).data.status == incoming().status
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isValidId(userId) && isValidId(companyId)
+        && isVerifiedOwner(userId)
+        && existing().userId == request.auth.uid
+        && isValidMembershipLink(incoming(), userId, companyId)
+        && incoming().userId == existing().userId
+        && incoming().companyId == existing().companyId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['companyName', 'updatedAt']);
+
+      allow delete: if isValidId(userId) && isValidId(companyId)
+        && isVerifiedOwner(userId)
+        && existing().userId == request.auth.uid;
+    }
+
+    // 1b. Individual personal workspace profile, inventory, and receipts (strictly private to owner)
+    match /users/{userId}/personalProfiles/{profileId} {
+      allow get: if isValidId(userId) && isValidId(profileId) && isVerifiedOwner(userId) && existing().userId == request.auth.uid;
+      allow list: if isVerifiedOwner(userId) && existing().userId == request.auth.uid;
+
+      allow create: if isValidId(userId) && isValidId(profileId)
+        && isVerifiedOwner(userId)
+        && isValidPersonalProfile(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isValidId(userId) && isValidId(profileId)
+        && isVerifiedOwner(userId)
+        && existing().userId == request.auth.uid
+        && isValidPersonalProfile(incoming(), userId)
+        && incoming().userId == existing().userId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'workspaceLabel', 'tradeType', 'updatedAt']);
+
+      allow delete: if isValidId(userId) && isValidId(profileId)
+        && isVerifiedOwner(userId)
+        && existing().userId == request.auth.uid;
+    }
+
+    match /users/{userId}/personalInventory/{itemId} {
+      allow get: if isValidId(userId) && isValidId(itemId) && isVerifiedOwner(userId) && existing().ownerId == request.auth.uid;
+      allow list: if isVerifiedOwner(userId) && existing().ownerId == request.auth.uid;
+
+      allow create: if isValidId(userId) && isValidId(itemId)
+        && isVerifiedOwner(userId)
+        && isValidPersonalInventoryItem(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isValidId(userId) && isValidId(itemId)
+        && isVerifiedOwner(userId)
+        && existing().ownerId == request.auth.uid
+        && isValidPersonalInventoryItem(incoming(), userId)
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'itemName', 'currentQty', 'unit', 'lastRate', 'avgCost', 'gstPercent', 'lowStockThreshold', 'updatedAt'
+        ]);
+
+      allow delete: if isValidId(userId) && isValidId(itemId)
+        && isVerifiedOwner(userId)
+        && existing().ownerId == request.auth.uid;
+    }
+
+    match /users/{userId}/personalInvoices/{invoiceId} {
+      allow get: if isValidId(userId) && isValidId(invoiceId) && isVerifiedOwner(userId) && existing().ownerId == request.auth.uid;
+      allow list: if isVerifiedOwner(userId) && existing().ownerId == request.auth.uid;
+
+      allow create: if isValidId(userId) && isValidId(invoiceId)
+        && isVerifiedOwner(userId)
+        && isValidPersonalInvoice(incoming(), userId)
+        && incoming().status == 'Confirmed'
+        && incoming().mathMismatch == false
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isValidId(userId) && isValidId(invoiceId)
+        && isVerifiedOwner(userId)
+        && existing().ownerId == request.auth.uid
+        && isValidPersonalInvoice(incoming(), userId)
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && existing().status == 'Confirmed'
+        && incoming().status == 'Confirmed'
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'paymentStatus', 'paidAmount', 'balanceDue', 'paymentEntries',
+          'lastPaymentMode', 'lastPaymentRef', 'vendorUpiId', 'updatedAt'
+        ]);
+
+      allow delete: if isValidId(userId) && isValidId(invoiceId)
+        && isVerifiedOwner(userId)
+        && existing().ownerId == request.auth.uid
+        && existing().status != 'Confirmed';
+
+      match /lineItems/{lineItemId} {
+        allow get: if isValidId(userId) && isValidId(invoiceId) && isValidId(lineItemId)
+          && isVerifiedOwner(userId)
+          && existing().ownerId == request.auth.uid
+          && get(/databases/$(database)/documents/users/$(userId)/personalInvoices/$(invoiceId)).data.ownerId == request.auth.uid;
+
+        allow list: if isVerifiedOwner(userId)
+          && existing().ownerId == request.auth.uid
+          && get(/databases/$(database)/documents/users/$(userId)/personalInvoices/$(invoiceId)).data.ownerId == request.auth.uid;
+
+        allow create: if isValidId(userId) && isValidId(invoiceId) && isValidId(lineItemId)
+          && isVerifiedOwner(userId)
+          && isValidPersonalLineItem(incoming(), userId, invoiceId)
+          && incoming().createdAt == request.time
+          && existsAfter(/databases/$(database)/documents/users/$(userId)/personalInvoices/$(invoiceId))
+          && getAfter(/databases/$(database)/documents/users/$(userId)/personalInvoices/$(invoiceId)).data.ownerId == request.auth.uid;
+
+        allow update: if false;
+        allow delete: if false;
+      }
+    }
+
+    match /users/{userId}/personalAuditLogs/{logId} {
+      allow get: if isValidId(userId) && isValidId(logId) && isVerifiedOwner(userId) && existing().workspaceId == userId;
+      allow list: if isVerifiedOwner(userId) && existing().workspaceId == userId;
+
+      allow create: if isValidId(userId) && isValidId(logId)
+        && isVerifiedOwner(userId)
+        && isValidAuditLog(incoming(), userId)
+        && incoming().actorUid == request.auth.uid
+        && incoming().createdAt == request.time;
+
+      allow update: if false;
+      allow delete: if false;
+    }
+
+    // 2. Invite code exact lookup (no listing allowed to prevent scraping)
+    match /inviteCodes/{inviteCode} {
+      allow get: if isValidId(inviteCode) && isEmailVerified();
+      allow list: if false;
+
+      allow create: if isValidId(inviteCode)
+        && isEmailVerified()
+        && isValidInviteCode(incoming(), inviteCode)
+        && incoming().createdByUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (
+          isCompanyAdmin(incoming().companyId)
+          || (existsAfter(/databases/$(database)/documents/companies/$(incoming().companyId))
+              && getAfter(/databases/$(database)/documents/companies/$(incoming().companyId)).data.adminUid == request.auth.uid)
+        );
+
+      allow update: if isValidId(inviteCode)
+        && isCompanyAdmin(existing().companyId)
+        && isValidInviteCode(incoming(), inviteCode)
+        && incoming().companyId == existing().companyId
+        && incoming().createdByUid == existing().createdByUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['companyName', 'active', 'requireStaffCodeToJoin', 'updatedAt']);
+
+      allow delete: if isValidId(inviteCode) && isCompanyAdmin(existing().companyId);
+    }
+
+    // 3. B2B Company root document
+    match /companies/{companyId} {
+      allow get: if isValidId(companyId) && isActiveMember(companyId);
+      allow list: if false;
+
+      allow create: if isValidId(companyId)
+        && isEmailVerified()
+        && isValidCompany(incoming(), companyId)
+        && incoming().adminUid == request.auth.uid
+        && existsAfter(/databases/$(database)/documents/companies/$(companyId)/members/$(request.auth.uid))
+        && getAfter(/databases/$(database)/documents/companies/$(companyId)/members/$(request.auth.uid)).data.role == 'admin'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isValidId(companyId)
+        && isCompanyAdmin(companyId)
+        && isValidCompany(incoming(), companyId)
+        && incoming().companyId == existing().companyId
+        && incoming().adminUid == existing().adminUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'name', 'gstin', 'homeStateCode', 'inviteCode', 'requireEmployeeApproval', 'requireStaffCodeToJoin', 'gstScheme', 'tradeType', 'updatedAt'
+        ]);
+
+      allow delete: if false;
+
+      // 3a. Team members (strict anti-privilege-escalation checks)
+      match /members/{memberUid} {
+        allow get: if isValidId(companyId) && isValidId(memberUid)
+          && isEmailVerified()
+          && (request.auth.uid == memberUid || isActiveMember(companyId))
+          && existing().companyId == companyId;
+
+        allow list: if isActiveMember(companyId) && existing().companyId == companyId;
+
+        allow create: if isValidId(companyId) && isValidId(memberUid)
+          && isVerifiedOwner(memberUid)
+          && isValidMember(incoming(), companyId, memberUid)
+          && incoming().status == 'active'
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && (
+            (incoming().role == 'admin'
+              && existsAfter(/databases/$(database)/documents/companies/$(companyId))
+              && getAfter(/databases/$(database)/documents/companies/$(companyId)).data.adminUid == request.auth.uid)
+            ||
+            (incoming().role == 'employee'
+              && 'joinedViaInviteCode' in incoming()
+              && incoming().joinedViaInviteCode is string
+              && isValidId(incoming().joinedViaInviteCode)
+              && exists(/databases/$(database)/documents/inviteCodes/$(incoming().joinedViaInviteCode))
+              && get(/databases/$(database)/documents/inviteCodes/$(incoming().joinedViaInviteCode)).data.companyId == companyId
+              && get(/databases/$(database)/documents/inviteCodes/$(incoming().joinedViaInviteCode)).data.active == true
+              && (
+                !staffCodeRequiredToJoin(companyId)
+                || (
+                  'joinedViaStaffCode' in incoming()
+                  && incoming().joinedViaStaffCode is string
+                  && isValidId(incoming().joinedViaStaffCode)
+                  && exists(/databases/$(database)/documents/companies/$(companyId)/staffRoster/$(incoming().joinedViaStaffCode))
+                  && get(/databases/$(database)/documents/companies/$(companyId)/staffRoster/$(incoming().joinedViaStaffCode)).data.status == 'active'
+                  && (!('claimedByUid' in get(/databases/$(database)/documents/companies/$(companyId)/staffRoster/$(incoming().joinedViaStaffCode)).data)
+                      || get(/databases/$(database)/documents/companies/$(companyId)/staffRoster/$(incoming().joinedViaStaffCode)).data.claimedByUid == null)
+                  && getAfter(/databases/$(database)/documents/companies/$(companyId)/staffRoster/$(incoming().joinedViaStaffCode)).data.claimedByUid == request.auth.uid
+                )
+              ))
+          );
+
+        allow update: if isValidId(companyId) && isValidId(memberUid)
+          && isValidMember(incoming(), companyId, memberUid)
+          && incoming().companyId == existing().companyId
+          && incoming().userId == existing().userId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            (isCompanyAdmin(companyId)
+              && !(memberUid == request.auth.uid && incoming().role != 'admin')
+              && !(isCompanyFounder(companyId, memberUid) && (incoming().role != 'admin' || incoming().status != 'active'))
+              && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'department', 'role', 'status', 'updatedAt']))
+            ||
+            (isVerifiedOwner(memberUid)
+              && existing().status == 'active'
+              && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'department', 'updatedAt']))
+          );
+
+        allow delete: if isValidId(companyId) && isValidId(memberUid)
+          && isCompanyAdmin(companyId)
+          && memberUid != request.auth.uid
+          && !isCompanyFounder(companyId, memberUid);
+      }
+
+      // 3a-ii. Admin pre-created employee roster slots (non-PII, claimable by staffCode)
+      match /staffRoster/{staffCode} {
+        allow get: if isValidId(companyId) && isValidId(staffCode) && isEmailVerified()
+          && (isCompanyAdmin(companyId) || existing().companyId == companyId);
+
+        allow list: if isCompanyAdmin(companyId) && existing().companyId == companyId;
+
+        allow create: if isValidId(companyId) && isValidId(staffCode)
+          && isCompanyAdmin(companyId)
+          && isValidStaffRosterSlot(incoming(), companyId, staffCode)
+          && incoming().createdByUid == request.auth.uid
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+
+        allow update: if isValidId(companyId) && isValidId(staffCode)
+          && isEmailVerified()
+          && existing().companyId == companyId
+          && isValidStaffRosterSlot(incoming(), companyId, staffCode)
+          && incoming().companyId == existing().companyId
+          && incoming().staffCode == existing().staffCode
+          && incoming().createdByUid == existing().createdByUid
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            (isCompanyAdmin(companyId)
+              && incoming().diff(existing()).affectedKeys().hasOnly([
+                'displayName', 'department', 'role', 'status', 'claimedByUid', 'updatedAt'
+              ]))
+            ||
+            (existing().status == 'active'
+              && (!('claimedByUid' in existing()) || existing().claimedByUid == null)
+              && incoming().claimedByUid == request.auth.uid
+              && existsAfter(/databases/$(database)/documents/companies/$(companyId)/members/$(request.auth.uid))
+              && getAfter(/databases/$(database)/documents/companies/$(companyId)/members/$(request.auth.uid)).data.status == 'active'
+              && incoming().diff(existing()).affectedKeys().hasOnly(['claimedByUid', 'updatedAt']))
+          );
+
+        allow delete: if isValidId(companyId) && isValidId(staffCode)
+          && isCompanyAdmin(companyId)
+          && existing().companyId == companyId;
+      }
+
+      // 3a-iii. Append-only tamper-evident audit trail (Admin readable only; no update/delete)
+      match /auditLogs/{logId} {
+        allow get: if isValidId(companyId) && isValidId(logId)
+          && isCompanyAdmin(companyId)
+          && existing().workspaceId == companyId;
+        allow list: if isCompanyAdmin(companyId) && existing().workspaceId == companyId;
+
+        allow create: if isValidId(companyId) && isValidId(logId)
+          && isActiveMember(companyId)
+          && isValidAuditLog(incoming(), companyId)
+          && incoming().actorUid == request.auth.uid
+          && incoming().createdAt == request.time;
+
+        allow update: if false;
+        allow delete: if false;
+      }
+
+      // 3b. Learned vendor item / HSN / TDS rules
+      match /vendorRules/{ruleId} {
+        allow get: if isValidId(companyId) && isValidId(ruleId) && isActiveMember(companyId) && existing().companyId == companyId;
+        allow list: if isActiveMember(companyId) && existing().companyId == companyId;
+
+        allow create: if isValidId(companyId) && isValidId(ruleId)
+          && isActiveMember(companyId)
+          && isValidVendorRule(incoming(), companyId)
+          && incoming().createdByUid == request.auth.uid
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+
+        allow update: if isValidId(companyId) && isValidId(ruleId)
+          && isActiveMember(companyId)
+          && existing().companyId == companyId
+          && isValidVendorRule(incoming(), companyId)
+          && incoming().companyId == existing().companyId
+          && incoming().createdByUid == existing().createdByUid
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'vendorName', 'supplierGstin', 'vendorIsMsme', 'creditDays', 'defaultCategory',
+            'defaultTdsPercent', 'mappedItemName', 'mappedInventoryId', 'hsnCode',
+            'packMultiplier', 'gstPercent', 'updatedAt'
+          ]);
+
+        allow delete: if isValidId(companyId) && isValidId(ruleId) && isCompanyAdmin(companyId);
+      }
+
+      // 3c. Shared company master inventory
+      match /inventory/{itemId} {
+        allow get: if isValidId(companyId) && isValidId(itemId) && isActiveMember(companyId) && existing().companyId == companyId;
+        allow list: if isActiveMember(companyId) && existing().companyId == companyId;
+
+        allow create: if isValidId(companyId) && isValidId(itemId)
+          && isActiveMember(companyId)
+          && isValidInventoryItem(incoming(), companyId)
+          && incoming().ownerId == request.auth.uid
+          && (isCompanyAdmin(companyId) || !employeeApprovalRequired(companyId))
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+
+        allow update: if isValidId(companyId) && isValidId(itemId)
+          && isActiveMember(companyId)
+          && existing().companyId == companyId
+          && (isCompanyAdmin(companyId) || !employeeApprovalRequired(companyId))
+          && isValidInventoryItem(incoming(), companyId)
+          && incoming().companyId == existing().companyId
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'itemName', 'hsnCode', 'currentQty', 'unit',
+            'lastRate', 'avgCost', 'gstPercent', 'lowStockThreshold', 'updatedAt'
+          ]);
+
+        allow delete: if isValidId(companyId) && isValidId(itemId)
+          && isCompanyAdmin(companyId)
+          && existing().companyId == companyId;
+      }
+
+      // 3d. Shared company invoices + B2B approval & terminal-lock rules
+      match /invoices/{invoiceId} {
+        allow get: if isValidId(companyId) && isValidId(invoiceId) && isActiveMember(companyId) && existing().companyId == companyId;
+        allow list: if isActiveMember(companyId) && existing().companyId == companyId;
+
+        allow create: if isValidId(companyId) && isValidId(invoiceId)
+          && isActiveMember(companyId)
+          && isValidScannedInvoice(incoming(), companyId)
+          && incoming().ownerId == request.auth.uid
+          && incoming().submittedByUid == request.auth.uid
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && (
+            (incoming().status == 'Confirmed'
+              && incoming().approvalStatus == 'Approved'
+              && incoming().mathMismatch == false
+              && (isCompanyAdmin(companyId) || !employeeApprovalRequired(companyId)))
+            ||
+            (incoming().status == 'Pending Review'
+              && incoming().approvalStatus == 'Pending Approval'
+              && incoming().mathMismatch == false)
+          );
+
+        allow update: if isValidId(companyId) && isValidId(invoiceId)
+          && isActiveMember(companyId)
+          && existing().companyId == companyId
+          && isValidScannedInvoice(incoming(), companyId)
+          && incoming().companyId == existing().companyId
+          && incoming().ownerId == existing().ownerId
+          && incoming().submittedByUid == existing().submittedByUid
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            // Terminal Confirmed bills: Admin can update payment settlement fields only
+            (existing().status == 'Confirmed'
+              && existing().approvalStatus == 'Approved'
+              && incoming().status == 'Confirmed'
+              && incoming().approvalStatus == 'Approved'
+              && isCompanyAdmin(companyId)
+              && incoming().diff(existing()).affectedKeys().hasOnly([
+                'paymentStatus', 'paidAmount', 'balanceDue', 'paymentEntries',
+                'lastPaymentMode', 'lastPaymentRef', 'vendorUpiId', 'updatedAt'
+              ]))
+            ||
+            // Admin approving a Pending Approval bill into Confirmed
+            (existing().status != 'Confirmed'
+              && existing().approvalStatus == 'Pending Approval'
+              && incoming().status == 'Confirmed'
+              && incoming().approvalStatus == 'Approved'
+              && incoming().mathMismatch == false
+              && incoming().approvedByUid == request.auth.uid
+              && isCompanyAdmin(companyId)
+              && incoming().diff(existing()).affectedKeys().hasOnly([
+                'approvalStatus', 'approvedByUid', 'status', 'paymentStatus',
+                'paidAmount', 'balanceDue', 'paymentEntries', 'lastPaymentMode',
+                'lastPaymentRef', 'vendorUpiId', 'updatedAt'
+              ]))
+            ||
+            // Admin rejecting a Pending Approval bill
+            (existing().status != 'Confirmed'
+              && existing().approvalStatus == 'Pending Approval'
+              && incoming().approvalStatus == 'Rejected'
+              && incoming().status == 'Blocked'
+              && incoming().approvedByUid == request.auth.uid
+              && isCompanyAdmin(companyId)
+              && incoming().diff(existing()).affectedKeys().hasOnly([
+                'approvalStatus', 'approvedByUid', 'rejectionNote', 'status', 'updatedAt'
+              ]))
+          );
+
+        allow delete: if isValidId(companyId) && isValidId(invoiceId)
+          && existing().companyId == companyId
+          && existing().status != 'Confirmed'
+          && (isCompanyAdmin(companyId) || (isActiveMember(companyId) && existing().submittedByUid == request.auth.uid));
+
+        match /lineItems/{lineItemId} {
+          allow get: if isValidId(companyId) && isValidId(invoiceId) && isValidId(lineItemId)
+            && isActiveMember(companyId)
+            && existing().companyId == companyId
+            && get(/databases/$(database)/documents/companies/$(companyId)/invoices/$(invoiceId)).data.companyId == companyId;
+
+          allow list: if isActiveMember(companyId)
+            && existing().companyId == companyId
+            && get(/databases/$(database)/documents/companies/$(companyId)/invoices/$(invoiceId)).data.companyId == companyId;
+
+          allow create: if isValidId(companyId) && isValidId(invoiceId) && isValidId(lineItemId)
+            && isActiveMember(companyId)
+            && isValidParsedLineItem(incoming(), companyId, invoiceId)
+            && incoming().ownerId == request.auth.uid
+            && incoming().createdAt == request.time
+            && existsAfter(/databases/$(database)/documents/companies/$(companyId)/invoices/$(invoiceId))
+            && getAfter(/databases/$(database)/documents/companies/$(companyId)/invoices/$(invoiceId)).data.companyId == companyId;
+
+          allow update: if isValidId(companyId) && isValidId(invoiceId) && isValidId(lineItemId)
+            && isCompanyAdmin(companyId)
+            && existing().companyId == companyId
+            && get(/databases/$(database)/documents/companies/$(companyId)/invoices/$(invoiceId)).data.status != 'Confirmed'
+            && isValidParsedLineItem(incoming(), companyId, invoiceId)
+            && incoming().companyId == existing().companyId
+            && incoming().ownerId == existing().ownerId
+            && incoming().invoiceId == existing().invoiceId
+            && incoming().createdAt == existing().createdAt
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'itemName', 'originalItemName', 'hsnCode', 'quantity', 'packMultiplier',
+              'unit', 'rate', 'discount', 'discountType', 'taxMode',
+              'gstPercent', 'cgstPercent', 'sgstPercent', 'igstPercent',
+              'lineTotal', 'confidence', 'guardrailFlag', 'mergedInventoryId'
+            ]);
+
+          allow delete: if isValidId(companyId) && isValidId(invoiceId) && isValidId(lineItemId)
+            && isCompanyAdmin(companyId)
+            && existing().companyId == companyId
+            && get(/databases/$(database)/documents/companies/$(companyId)/invoices/$(invoiceId)).data.status != 'Confirmed';
+        }
+      }
+    }
+  }
+}

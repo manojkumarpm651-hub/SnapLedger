@@ -1,0 +1,8 @@
+{
+  "name": "Remix Invoice Extraction Engine",
+  "description": "Indian SMB billing and invoice data extraction validator with high resolution tabular parsing.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
