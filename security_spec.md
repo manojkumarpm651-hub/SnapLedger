@@ -1,4 +1,4 @@
-# Security Specification — Snap-to-Stock v2 (B2B Multi-Role)
+# Security Specification — SnapLedger (B2B Multi-Role)
 
 ## 1. Data Invariants
 1. All company records (`inventory`, `invoices`, `lineItems`, `vendorRules`, `members`) are isolated under `/companies/{companyId}/...` and accessible only to `request.auth != null`, `request.auth.token.email_verified == true`, with an active membership doc at `/companies/{companyId}/members/$(request.auth.uid)`.
