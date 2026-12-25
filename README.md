@@ -2,6 +2,8 @@
 
 **SnapLedger** is a multilingual purchase bill scanner, GST & arithmetic guardrail engine, inventory ledger, and supplier cashflow workspace built for Indian retail shops, kiranas, pharmacies, hardware stores, and 2–25 staff distributors.
 
+- **Live Web App (Cloud Run)**: [https://snapledger651-476616720929.asia-south1.run.app/](https://snapledger651-476616720929.asia-south1.run.app/)
+
 > **Documentation Suite**
 > - **[Usage Guide & Minimum Requirements](./docs/USAGE_AND_REQUIREMENTS.md)** — Hardware/software/browser prerequisites, environment setup, Local vs Cloud deployment, and step-by-step walkthroughs for every workflow.
 > - **[Product Manager Report](./docs/PRODUCT_MANAGER_REPORT.md)** — Full product lifecycle report covering problem discovery, user pain points, competitive triage, design evolution, AI/deterministic tradeoffs, security threat model, KPIs, and roadmap.
@@ -50,9 +52,9 @@
 
 | Layer | Technologies |
 | :--- | :--- |
-| **Frontend** | React 19, TypeScript 5.8, Vite 6.2, Tailwind CSS v4, Lucide Icons, Motion, `jsqr` |
-| **Backend Proxy** | Node.js, Express 4, Zod, `dotenv`, `@google/genai` (Interactions API, `store: false`) |
-| **Persistence & Auth** | Browser `localStorage` (Local/Demo) + Firebase Auth & Cloud Firestore (`firestore.rules`) |
+| **Frontend** | React 19, TypeScript 5.8, Vite 6, Tailwind CSS v4, Lucide Icons, Motion, `jsqr` |
+| **Backend Proxy** | Node.js 22+ (native ESM/TS), Express 4, Zod 4, `dotenv`, `@google/genai` (Interactions API, `store: false`) |
+| **Persistence & Auth** | Browser `localStorage` (Local/Demo) + Firebase 13 (Firebase Auth & Cloud Firestore via `firestore.rules`) |
 | **PWA & Quality** | `vite-plugin-pwa` (Workbox), `node:test` via `tsx`, ESLint (`@firebase/eslint-plugin-security-rules`) |
 
 ---
@@ -60,36 +62,45 @@
 ## Project Structure
 
 ```text
-├── server.ts                       # Express API proxy (/api/session-token, /api/extract-bill, /api/ask-ledger) + Vite/dist server
+├── server.ts                       # Express proxy (/api/health, /api/session-token, /api/extract-bill, /api/ask-ledger) + Vite/dist server
 ├── firestore.rules                 # Cloud Firestore RBAC, immutable confirmation & append-only audit log rules
 ├── firebase-blueprint.json         # Firestore entity & collection schema blueprint
+├── firebase-applet-config.json     # Public Firebase Web SDK client configuration (non-secret project identifier)
 ├── security_spec.md                # B2B RBAC invariants & blocked adversarial payloads
-├── vite.config.ts                  # Vite + Tailwind v4 + PWA manifest & Workbox configuration
+├── vite.config.ts                  # Vite + Tailwind v4 + vendor chunking + PWA manifest & Workbox configuration
 ├── .env.example                    # Required environment variable placeholders
+├── public/                         # PWA icons, apple-touch-icon, SVG icon, and favicon.ico
 ├── docs/
 │   ├── USAGE_AND_REQUIREMENTS.md   # Detailed usage manual & minimum system requirements
 │   └── PRODUCT_MANAGER_REPORT.md   # Product Manager lifecycle report
 └── src/
     ├── App.tsx                     # Adaptive shell, workspace state orchestration & PIN lock lifecycle
     ├── firebase.ts                 # Firebase Web SDK initialization & Firestore error handler
-    ├── components/                 # Views & modals (Capture, Review, History, Inventory, Manual, Team, Help, AskLedger, PIN)
+    ├── components/                 # Views & modals (AuthGate, Capture, Review, Confirmation, History, Inventory, Manual, Team, Help, AskLedger, PIN)
     └── lib/
         ├── guardrails.ts           # Deterministic GST, math, WAC, CSV export & Khata calculations
         ├── phase2.ts               # Bank/UPI CSV parser, auto-matching, aging & spend insights
         ├── rag.ts                  # Client-side Vendor Memory & Ask My Ledger retrieval
+        ├── apiSession.ts           # In-memory HMAC session token fetch & protected API helper
         ├── securityLock.ts         # Salted PBKDF2 Workspace PIN & audit action labels
         ├── displayMode.ts          # Phone / Tablet / Desktop breakpoint & touch detection
+        ├── useDisplayProfile.ts    # Reactive viewport & touch profile hook
         ├── navigation.ts           # History stack & adaptive navigation specs
+        ├── qr-scanner.ts           # Camera & JWT/JSON GST e-Invoice QR decoder
+        ├── sample-cases.ts         # Built-in Kirana, Hardware & Hindi handwritten sample bills
         ├── store.ts                # Isolated Local & Cloud Firestore persistence layer
+        ├── theme.ts                # Persistent Day / Night theme controller
+        ├── types.ts                # Shared domain types & schemas
         ├── i18n.ts                 # 10-language UI translations
-        └── helpContent.ts          # Searchable Help topics & 4-tier security specs
+        ├── helpContent.ts          # Searchable Help topics & 4-tier security specs
+        └── *.test.ts               # 45 deterministic unit tests across core modules
 ```
 
 ---
 
 ## Quick Start
 
-1. **Install dependencies** (requires Node.js 20+):
+1. **Install dependencies** (requires **Node.js 22.18+** for native `node server.ts` execution in production):
    ```bash
    npm install
    ```
@@ -108,7 +119,7 @@
    npm start
    ```
 
-> **Optional Cloud Sync**: Configure `firebase-applet-config.json` with your Firebase Web project credentials, enable Google Sign-In in Firebase Authentication, and deploy `firestore.rules` to activate Cloud Personal & Multi-Role Company workspaces.
+> **Optional Cloud Sync & Key Hygiene**: `firebase-applet-config.json` contains only the **public Firebase Web API key** required by the client Firebase SDK (restricted in Google Cloud Console strictly to Firebase/Firestore/Auth APIs with the Gemini API disabled—never a private secret). `GEMINI_API_KEY` stays strictly server-side in `server.ts` via `process.env`. Enable Google Sign-In, add your deployment domain under **Firebase Console → Authentication → Authorized domains**, and deploy `firestore.rules` to activate Cloud Personal & Multi-Role Company workspaces.
 
 ---
 

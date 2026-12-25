@@ -2,7 +2,8 @@
 
 **Product:** SnapLedger (Multilingual Purchase Bill Scanner, Tax Guardrail Engine & SMB Cashflow Ledger)  
 **Target Market:** Indian Kirana Stores, Retailers, Pharmacies, Hardware Shops, and 2–25 Staff Distributors  
-**Document Scope:** End-to-end Product Ownership Report covering the initial concept, user pain-point discovery, competitive triage, architectural & design evolution, guardrail/AI strategy, security posture, and post-launch roadmap.
+**Live Deployment:** [https://snapledger651-476616720929.asia-south1.run.app/](https://snapledger651-476616720929.asia-south1.run.app/)  
+**Document Scope:** End-to-end Product Ownership Report covering the initial concept, user pain-point discovery, competitive triage, architectural & design evolution, guardrail/AI strategy, security posture, production Cloud Run deployment, and post-launch roadmap.
 
 ---
 
@@ -71,7 +72,7 @@ During Phase 1 and Phase 2 expansion, SnapLedger was benchmarked against popular
 
 ## 4. Application Flow & Architectural Evolution
 
-The product progressed across six deliberate stages, each validated against concrete acceptance criteria:
+The product progressed across seven deliberate stages, each validated against concrete acceptance criteria:
 
 ```text
 [Stage 1: V1 Extraction Core]
@@ -91,6 +92,9 @@ The product progressed across six deliberate stages, each validated against conc
 
 [Stage 6: 4-Tier Security & Enterprise SMB Hardening]
   Signed /api/* Session Tokens + PBKDF2 Workspace PIN Lock + Strict Staff Code Join Lock + Append-Only Audit Trail
+
+[Stage 7: Cloud Run Production Hardening & Live Launch]
+  Node 22 Native ESM Fix + Lazy AI & Dev-Only Vite Imports + Vendor Chunking + API Key & Auth Domain Lockdown
 ```
 
 ### Core End-to-End User Flow
@@ -158,10 +162,10 @@ Because SnapLedger handles financial documents, staff permissions, and API keys,
 
 ## 8. Engineering Quality, Recommended KPIs & Future Roadmap
 
-### Quality Assurance Baseline
+### Quality Assurance & Production Verification Baseline
 - **Automated Unit Verification**: **45/45 passing deterministic tests** (`src/lib/*.test.ts`) covering GST guardrails, phase 2 bank reconciliation/aging, RAG retrieval, PBKDF2 PIN locking, navigation stacks, and display breakpoint detection.
-- **Security Rules Linting & Deployment**: Verified cleanly against `@firebase/eslint-plugin-security-rules`.
-- **Browser E2E & Compilation**: Verified via TypeScript (`tsc --noEmit`), Vite production build (`dist/`), and headless Chromium Playwright checks across Desktop, Tablet, and Mobile viewports.
+- **Security Rules Linting & Deployment**: Verified cleanly against `@firebase/eslint-plugin-security-rules`, with API restrictions (`25` Firebase/Auth/Firestore APIs, Gemini disabled) and Authorized Domains configured for `snapledger651-476616720929.asia-south1.run.app` and `snapledger651.ai.studio`.
+- **Live Cloud Run & Browser E2E Verification**: Verified TypeScript (`tsc --noEmit`), Vite production build with vendor chunking (`dist/`), and live Cloud Run endpoints (`/api/health` returning `200`, `/api/session-token` returning `200`, Firestore connectivity `200`, and zero browser console errors in headless Chromium).
 
 ### Recommended Product KPIs (Post-Launch Tracking)
 1. **Median Time-to-Confirmed-Bill**: Target `< 35 seconds` from photo upload to verified Digital Invoice commit.

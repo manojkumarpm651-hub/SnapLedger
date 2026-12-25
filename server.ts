@@ -4,7 +4,6 @@ import express, { type NextFunction, type Request, type Response } from 'express
 import { createServer as createHttpServer } from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createServer as createViteServer } from 'vite';
 import { GoogleGenAI } from '@google/genai';
 import { z } from 'zod';
 import { parseExtractionJsonText } from './src/lib/guardrails.ts';
@@ -270,10 +269,20 @@ const ASK_LEDGER_SCHEMA = {
   required: ['answer', 'cited_invoices', 'cited_items'],
 };
 
-const ai = new GoogleGenAI({
-  apiKey: process.env.GEMINI_API_KEY,
-  httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
-});
+let cachedAiClient: GoogleGenAI | null = null;
+let cachedAiKey: string | undefined;
+
+function getAiClient(): GoogleGenAI {
+  const apiKey = process.env.GEMINI_API_KEY;
+  if (!cachedAiClient || cachedAiKey !== apiKey) {
+    cachedAiKey = apiKey;
+    cachedAiClient = new GoogleGenAI({
+      apiKey,
+      httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
+    });
+  }
+  return cachedAiClient;
+}
 
 const SESSION_SIGNING_KEY =
   process.env.SESSION_SECRET || crypto.randomBytes(32).toString('hex');
@@ -500,7 +509,7 @@ async function startServer() {
     }${qrContext}${ragBlock}\nReturn valid JSON matching the schema.`;
 
     try {
-      const interaction = await ai.interactions.create({
+      const interaction = await getAiClient().interactions.create({
         model: 'gemini-helium',
         system_instruction: buildSystemInstruction(targetLanguage),
         input: [
@@ -580,7 +589,7 @@ async function startServer() {
     });
 
     try {
-      const interaction = await ai.interactions.create({
+      const interaction = await getAiClient().interactions.create({
         model: 'gemini-helium',
         system_instruction: buildAskLedgerSystemInstruction(language),
         input: [
@@ -648,6 +657,7 @@ async function startServer() {
   });
 
   if (!isProd) {
+    const { createServer: createViteServer } = await import('vite');
     const hmrDisabled = process.env.DISABLE_HMR === 'true';
     const vite = await createViteServer({
       server: {
@@ -696,6 +706,13 @@ async function startServer() {
   httpServer.listen(port, '0.0.0.0', () => {
     console.log(`SnapLedger server listening on http://0.0.0.0:${port}`);
   });
+
+  const shutdown = () => {
+    httpServer.close(() => process.exit(0));
+    setTimeout(() => process.exit(0), 2000).unref();
+  };
+  process.on('SIGTERM', shutdown);
+  process.on('SIGINT', shutdown);
 }
 
 startServer().catch((err) => {

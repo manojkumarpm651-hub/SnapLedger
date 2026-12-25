@@ -22,7 +22,7 @@ import type {
   TaxMode,
   VendorRule,
 } from './types';
-import { getAuditActionLabel } from './securityLock';
+import { getAuditActionLabel } from './securityLock.ts';
 
 export const CONFIDENCE_THRESHOLD = 0.85;
 export const GST_REFORM_CUTOFF = '2025-09-22';

@@ -29,11 +29,11 @@ SnapLedger runs a unified **Node.js + Express** server (`server.ts`) that serves
 
 | Prerequisite | Minimum Version / Requirement | Notes |
 | :--- | :--- | :--- |
-| **Node.js** | **Node.js 20.x LTS** or newer (22.x supported) | Required for ES modules, `node:crypto`, and `tsx` runtime |
-| **Package Manager** | `npm` (bundled with Node) or `bun` | Uses `package.json` (`type: "module"`) |
+| **Node.js** | **Node.js 22.x LTS (`>= 22.18`)** | Required for native `node server.ts` TypeScript execution in production (`npm start`), ES modules, and `node:crypto` |
+| **Package Manager** | `npm` (bundled with Node) | Uses `package.json` (`type: "module"`) |
 | **Server Memory / CPU** | **512 MB RAM**, 1 vCPU | Must handle up to **15 MB** Express JSON request bodies for 12 MB bill uploads |
-| **Listening Port** | TCP **`3000`** (configurable via `PORT` environment variable) | Server binds to `0.0.0.0:$PORT` |
-| **Google Gemini API Key** | Valid key with access to Gemini (`gemini-helium` via `@google/genai` Interactions API) | Stored **only** on the server in `GEMINI_API_KEY` |
+| **Listening Port** | TCP **`3000`** (configurable via `PORT` environment variable) | Server binds to `0.0.0.0:$PORT`, exposes `/api/health`, lazily initializes AI/Vite, and handles `SIGTERM`/`SIGINT` cleanly |
+| **Google Gemini API Key** | Valid key with access to Gemini multimodal Interactions API (`@google/genai`) | Stored **only** on the server in `GEMINI_API_KEY` (`store: false`) |
 
 #### Environment Variables (`.env` / Hosting Secrets)
 
@@ -47,11 +47,12 @@ SnapLedger runs a unified **Node.js + Express** server (`server.ts`) that serves
 
 ---
 
-### 1.3 Optional Cloud Sync Prerequisites (Firebase)
+### 1.3 Optional Cloud Sync & Key Security (Firebase)
 
 If you want multi-device sync for **Individual Cloud** or multi-user **Small Company (2–25 Staff)** RBAC:
 1. A configured **Firebase project** with `firebase-applet-config.json` present at the repository root.
-2. **Firebase Authentication** enabled with **Google Sign-In** provider (`email_verified == true` is enforced by rules).
+   - *Note on `apiKey` in `firebase-applet-config.json`*: The Firebase Web API key is a **public client identifier** (not a secret credential; GitHub secret scanners may flag the `AIza...` format). Restrict it in **Google Cloud Console → Credentials** strictly to Firebase/Firestore/Auth APIs (with Gemini / Generative Language API disabled) and optionally restrict HTTP referrers to your deployment domains.
+2. **Firebase Authentication** enabled with **Google Sign-In** provider (`email_verified == true` is enforced by rules), and your deployment domains (for example `snapledger651-476616720929.asia-south1.run.app` and `snapledger651.ai.studio`) added under **Authentication → Settings → Authorized domains**.
 3. **Cloud Firestore** provisioned and **`firestore.rules`** deployed (`firebase deploy --only firestore:rules` or via AI Studio Firebase deploy).
 
 ---
@@ -90,23 +91,24 @@ npx eslint firestore.rules           # Firebase security rules static analysis
 When you first open SnapLedger (`AuthGateView`), pick between two dedicated portals:
 
 1. **Individual / Solo Shop**
-   - Designed for single-owner kiranas, small shops, pharmacies, and freelancers.
+   - Designed for single-owner kiranas, small shops, pharmacies, and freelancers (`Scan Bill`, `Inventory`, `Bill History`, `My Ledger`, `Manual Entry`, `Help`).
    - Hides B2B GSTIN checksums, HSN validation warnings, TDS deductions, and employee approval queues so daily bill capture stays fast.
    - **Ways to start**:
-     - **Explore Solo Demo (Offline / Local)**: Loads Aarav's sample shop workspace locally in your browser (`snap_v2_indiv_*`).
-     - **Continue with Verified Google Account**: Syncs your private ledger strictly under your verified Google UID (`/users/{uid}/...`).
+     - **Try Solo Shop Demo · Aarav Patel**: Loads Aarav's sample shop workspace locally in your browser (`snap_v2_indiv_*`) with a 4-step Guided App Tour, starter stock, and Party Khata.
+     - **Continue on This Device**: Starts your own local workspace on the current browser.
+     - **Sign in with Google & Sync**: Syncs your private ledger strictly under your verified Google UID (`/users/{uid}/...`).
 
 2. **Small Company (2–25 Staff)**
    - Built for growing shops, hardware dealers, medical distributors, and wholesalers needing multi-staff receiving, Admin approvals, and GST/TDS compliance.
-   - **Trade Presets** seed realistic starting SKUs (`Kirana & Grocery`, `Hardware & Electrical`, `Medical & Pharmacy`, `General Retail & Garments`, `Local Wholesaler / Distributor`).
+   - **Trade Presets** seed realistic starting SKUs (`Kirana`, `Hardware`, `Medical`, `Retail`, `Wholesale`).
    - **Company GST Registration Scales**:
-     - **Unregistered Shop**: Tracks stock, Khata, and receipt totals cleanly without GSTIN rules.
-     - **Composition Scheme (Sec 10)**: Enforces Bill of Supply rules (blocks charging or claiming separate GST lines).
+     - **Non-GST Local Shop**: Tracks stock, Khata, and receipt totals cleanly without GSTIN, HSN, or TDS rules.
+     - **Composition (Sec 10)**: Enforces Bill of Supply rules (blocks charging or claiming separate GST lines).
      - **Regular GST**: Activates full GST 2.0 slab validation, Mod-36 GSTIN checks, HSN Rule 46 warnings, Section 170 round-off, e-Way Bill alerts (`> ₹50,000`), and TDS/TCS calculations.
    - **Ways to start**:
-     - **Try Company Demo (Admin — Rajesh / Employee — Priya)**: Test RBAC, approval queues, and GST checks immediately without login.
-     - **Sign in with Google -> Create New Company**: Sets you as the founding **Admin** and generates an 8-character invite code (e.g., `APEX-XXXXXXXX`).
-     - **Sign in with Google -> Join Company**: Enter your company's Invite Code (and a pre-issued **Staff Code** if the Admin enabled *Strict Staff Code Join Lock*) to join as a Counter / Warehouse Employee.
+     - **Demo Admin (Rajesh · Apex Traders)** / **Demo Staff (Priya · APEX-2026)**: Test RBAC, approval queues, and GST checks immediately without login.
+     - **Sign in with Google & Create**: Sets you as the founding **Admin** and generates an 8-character invite code.
+     - **Sign in with Google & Join**: Enter your company's Invite Code (and a pre-issued **Staff Code** if the Admin enabled *Strict Staff Code Join Lock*) to join as a Counter / Warehouse Employee.
 
 > **Workspace Isolation Guarantee**: Individual and Company Demo data live in completely separate `localStorage` namespaces, and Cloud workspaces enforce strict tenant isolation in `firestore.rules`. Use **Switch / Exit** in the header (or **More -> Switch Workspace** on mobile) anytime.
 
@@ -225,5 +227,5 @@ Available under **Company** (or **Profile** in Individual mode, and **More -> Co
 - **Day / Night Mode**: Toggle light vs dark high-contrast surfaces anytime (especially helpful in dim godowns/warehouses).
 - **Searchable Help Center (`Help` tab)**: Browse **App Guide & FAQs**, **Govt Rules & Tax**, **Math & Logic**, and **4 Security Tiers & Use Cases** inside the app.
 - **Install on Mobile (PWA & APK Path)**:
-  - **Direct Mobile Install (PWA)**: Open the deployed HTTPS URL in **Chrome (Android)** or **Safari (iOS)** and tap **Install App** (`PWAInstallButton`) or **Add to Home Screen** for a full-screen home-screen app experience with camera access and cached offline assets.
+  - **Direct Mobile Install (PWA)**: Open the deployed HTTPS URL (e.g., [https://snapledger651-476616720929.asia-south1.run.app/](https://snapledger651-476616720929.asia-south1.run.app/)) in **Chrome (Android)** or **Safari (iOS)** and tap **Install App** or **Add to Home Screen** for a full-screen home-screen app experience with camera access and cached offline assets.
   - **Packaging an Android `.apk`**: Because SnapLedger is a web PWA backed by an Express `/api/*` server, it does not compile an `.apk` directly inside the browser. Once hosted on a public HTTPS URL, you can wrap that URL into a signed Play-Store-ready **Trusted Web Activity (TWA) APK / AAB** using **PWABuilder** (`pwabuilder.com`) or **`@bubblewrap/cli`**.
