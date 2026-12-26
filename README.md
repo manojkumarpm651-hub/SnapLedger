@@ -5,8 +5,15 @@
 - **Live Web App (Cloud Run)**: [https://snapledger651-476616720929.asia-south1.run.app/](https://snapledger651-476616720929.asia-south1.run.app/)
 
 > **Documentation Suite**
-> - **[Usage Guide & Minimum Requirements](./docs/USAGE_AND_REQUIREMENTS.md)** — Hardware/software/browser prerequisites, environment setup, Local vs Cloud deployment, and step-by-step walkthroughs for every workflow.
-> - **[Product Manager Report](./docs/PRODUCT_MANAGER_REPORT.md)** — Full product lifecycle report covering problem discovery, user pain points, competitive triage, design evolution, AI/deterministic tradeoffs, security threat model, KPIs, and roadmap.
+> - **[User Guides (Role Playbooks)](./docs/USER_GUIDES.md)** — Step-by-step quickstart and daily workflows for Solo Shopkeepers, Company Admins, Counter Staff, and PWA installation.
+> - **[Usage Guide & Minimum Requirements](./docs/USAGE_AND_REQUIREMENTS.md)** — Hardware/software/browser prerequisites, environment setup, Local vs Cloud deployment, and reference manual.
+> - **[Product Requirements Document (PRD)](./docs/PRD.md)** — Formal PM requirements (`FR-01`–`FR-08`, `NFR-01`–`NFR-06`), personas, acceptance criteria, and release milestones.
+> - **[Product Manager Report](./docs/PRODUCT_MANAGER_REPORT.md)** — Full product lifecycle report covering problem discovery, user pain points, competitive triage, design evolution, and roadmap.
+> - **[Technical Architecture Outline](./docs/TECHNICAL_ARCHITECTURE.md)** — System topology, Express/Vite server lifecycle, React + deterministic `src/lib/` layers, and data flows.
+> - **[Security & Access Plan](./docs/SECURITY_AND_ACCESS_PLAN.md)** — 4-tier defense-in-depth, RBAC access matrix, cryptographic controls, key hygiene, and incident response playbooks.
+> - **[Interface Specification](./docs/INTERFACE_SPECIFICATION.md)** — HTTP REST APIs, UI view/breakpoint contracts, Firestore paths, `localStorage` namespaces, and export/URI formats.
+> - **[Buildable Tasks](./docs/BUILDABLE_TASKS.md)** — Epics (`EPIC-1`–`EPIC-8`) covering verified core tasks and ready V3 engineering backlog tasks.
+> - **[Test Plan & Traceability Matrix](./docs/TEST_PLAN.md)** — Coverage matrix and verification commands (`npm test`, ESLint rules check, Playwright E2E).
 > - **[Security Specification](./security_spec.md)** — Firestore RBAC invariants and blocked adversarial payloads.
 
 ---
@@ -71,8 +78,15 @@
 ├── .env.example                    # Required environment variable placeholders
 ├── public/                         # PWA icons, apple-touch-icon, SVG icon, and favicon.ico
 ├── docs/
+│   ├── USER_GUIDES.md              # Role-based quickstart guides (Solo, Admin, Staff, PWA)
 │   ├── USAGE_AND_REQUIREMENTS.md   # Detailed usage manual & minimum system requirements
-│   └── PRODUCT_MANAGER_REPORT.md   # Product Manager lifecycle report
+│   ├── PRD.md                      # Product Requirements Document (FRs, NFRs, acceptance criteria)
+│   ├── PRODUCT_MANAGER_REPORT.md   # Product Manager lifecycle report
+│   ├── TECHNICAL_ARCHITECTURE.md   # System topology, Express/React layers & data flows
+│   ├── SECURITY_AND_ACCESS_PLAN.md # 4-tier security plan, RBAC matrix & incident playbooks
+│   ├── INTERFACE_SPECIFICATION.md  # REST API, UI, Firestore, localStorage & CSV/JSON specs
+│   ├── BUILDABLE_TASKS.md          # Epic-structured engineering task list (V2.1 done + V3 ready)
+│   └── TEST_PLAN.md                # Test strategy & requirements traceability matrix
 └── src/
     ├── App.tsx                     # Adaptive shell, workspace state orchestration & PIN lock lifecycle
     ├── firebase.ts                 # Firebase Web SDK initialization & Firestore error handler
@@ -81,6 +95,7 @@
         ├── guardrails.ts           # Deterministic GST, math, WAC, CSV export & Khata calculations
         ├── phase2.ts               # Bank/UPI CSV parser, auto-matching, aging & spend insights
         ├── rag.ts                  # Client-side Vendor Memory & Ask My Ledger retrieval
+        ├── apiSecurity.ts          # Server Zod schemas, HMAC tokens, same-origin & rate-limit helpers
         ├── apiSession.ts           # In-memory HMAC session token fetch & protected API helper
         ├── securityLock.ts         # Salted PBKDF2 Workspace PIN & audit action labels
         ├── displayMode.ts          # Phone / Tablet / Desktop breakpoint & touch detection
@@ -93,7 +108,7 @@
         ├── types.ts                # Shared domain types & schemas
         ├── i18n.ts                 # 10-language UI translations
         ├── helpContent.ts          # Searchable Help topics & 4-tier security specs
-        └── *.test.ts               # 45 deterministic unit tests across core modules
+        └── *.test.ts               # 54 deterministic unit, contract & security tests across core modules
 ```
 
 ---
@@ -129,7 +144,7 @@
 | :--- | :--- | :--- |
 | **TypeScript Check** | `npm run lint` | Runs `tsc --noEmit` across client and server |
 | **Production Build** | `npm run build` | Bundles Vite SPA + PWA service worker into `dist/` |
-| **Unit Tests** | `npx tsx --test src/lib/*.test.ts` | Runs 45 deterministic tests (guardrails, phase 2 recon, RAG, PIN lock, display & nav) |
+| **Unit & Contract Tests** | `npm test` | Runs 54 deterministic tests (guardrails, recon, RAG, PIN lock, API security, schemas, display & nav) |
 | **Security Rules Lint** | `npx eslint firestore.rules` | Validates Firestore security rules against `@firebase/eslint-plugin-security-rules` |
 
 ---
